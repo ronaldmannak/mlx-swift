@@ -30,6 +30,7 @@
 #include <Cmlx/mlx-allocator.h>
 #include <Cmlx/mlx-dtype.h>
 #include <Cmlx/mlx-event.h>
+#include <Cmlx/mlx-small_unordered_set.h>
 #include <Cmlx/mlx-small_vector.h>
 #include <Cmlx/mlx-types-complex.h>
 #include <Cmlx/mlx-types-half_types.h>

@@ -7,6 +7,32 @@ import XCTest
 
 class QuantizationTests: XCTestCase {
 
+    // A partial 64-column tile exercises the NAX load_safe path (MLX #5176).
+    func testMXFP4PartialTileOnMetal() {
+        Device.withDefaultDevice(.gpu) {
+            withRandomState(MLXRandom.RandomState(seed: 5176)) {
+                let x = MLXRandom.uniform(low: -0.1, high: 0.1, [129, 128], dtype: .float16)
+                let w = MLXRandom.uniform(low: -1, high: 1, [2, 72, 128], dtype: .float16)
+                let (packed, scales, _) = quantized(w, mode: .mxfp4)
+                let reference = dequantized(
+                    packed, scales: scales, biases: nil, mode: .mxfp4, dtype: .float32)
+                let dense = quantizedMM(
+                    x, packed[0], scales: scales[0], biases: nil, mode: .mxfp4)
+                let expected = matmul(x.asType(.float32), reference[0].T)
+                assertEqual(dense.asType(.float32), expected, rtol: 0.002, atol: 0.002)
+
+                let experts = MLXArray((0 ..< 129).map { UInt32($0 < 65 ? 0 : 1) })
+                let gathered = gatherQuantizedMM(
+                    x.reshaped([129, 1, 128]), packed, scales: scales, rhsIndices: experts,
+                    mode: .mxfp4, sortedIndices: true)
+                let expectedGather = matmul(
+                    x.asType(.float32).reshaped([129, 1, 128]),
+                    reference[experts].transposed(0, 2, 1))
+                assertEqual(gathered.asType(.float32), expectedGather, rtol: 0.002, atol: 0.002)
+            }
+        }
+    }
+
     func testQuantizationError() {
         let a = MLXRandom.uniform(low: 0, high: 1, [23, 18])
         do {

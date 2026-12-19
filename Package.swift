@@ -339,7 +339,7 @@ let cmlx = Target.target(
         .headerSearchPath("json/single_include/nlohmann"),
         .headerSearchPath("fmt/include"),
         // MLX's CMake reads this from mlx/version.h; tools/update-mlx.sh keeps it in sync
-        .define("MLX_VERSION", to: "\"0.32.5\""),
+        .define("MLX_VERSION", to: "\"0.33.0\""),
         // MLX's CMake Release builds define NDEBUG; Xcode's Release builds of
         // this package don't. Without it, a release build keeps MLX's debug
         // checks, which on Metal verify every op's buffers against a map of

@@ -63,6 +63,7 @@ for x in \
     allocator.h \
     dtype.h \
     event.h \
+    small_unordered_set.h \
     small_vector.h \
     types/complex.h \
     types/half_types.h \
