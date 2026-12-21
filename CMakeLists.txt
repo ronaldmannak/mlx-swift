@@ -77,6 +77,9 @@ FetchContent_Declare(
   GIT_REPOSITORY "https://github.com/PicoMLX/mlx-c.git"
   GIT_TAG "4edbf4967cca73d6d1d054a4eea58b0861acf3a0")
 FetchContent_MakeAvailable(mlx-c)
+if(MLX_BUILD_METAL)
+  target_sources(mlxc PRIVATE Source/Cmlx/CommandBufferLimits.cpp)
+endif()
 
 # swift-numerics
 set(swift_numerics_patch
@@ -108,7 +111,8 @@ endif()
 file(GLOB MLX-src ${CMAKE_CURRENT_LIST_DIR}/Source/MLX/*.swift)
 
 if(NOT MLX_BUILD_METAL)
-  list(REMOVE_ITEM MLX-src ${CMAKE_CURRENT_LIST_DIR}/Source/MLX/GPU+Metal.swift
+  list(REMOVE_ITEM MLX-src ${CMAKE_CURRENT_LIST_DIR}/Source/MLX/CommandBufferLimits.swift
+       ${CMAKE_CURRENT_LIST_DIR}/Source/MLX/GPU+Metal.swift
        ${CMAKE_CURRENT_LIST_DIR}/Source/MLX/MLXArray+Metal.swift)
 endif()
 
