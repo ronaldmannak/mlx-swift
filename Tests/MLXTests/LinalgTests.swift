@@ -59,4 +59,22 @@ struct LinalgTests {
 
         #expect(s.shape == s2.shape)
     }
+
+    // The Metal kernels load at run time, so one missing from the package only shows here.
+    // The larger size uses the block and bidiagonal kernels. Multiply on the CPU, because
+    // matmul on newer GPUs trades precision for speed.
+    @Test(arguments: [8, 128])
+    func gpuFactorizationsRebuildTheInput(n: Int) {
+        let a = MLXRandom.normal([n, n], key: MLXRandom.key(0)) / Float(n).squareRoot()
+        let positive = matmul(a, a.T, stream: .cpu) + MLXArray.eye(n)
+
+        let l = MLXLinalg.cholesky(positive, stream: .gpu)
+        expectEqual(matmul(l, l.T, stream: .cpu), positive, rtol: 0, atol: 1e-4)
+
+        let (q, r) = MLXLinalg.qr(a, stream: .gpu)
+        expectEqual(matmul(q, r, stream: .cpu), a, rtol: 0, atol: 1e-4)
+
+        let (u, s, vt) = MLXLinalg.svd(a, stream: .gpu)
+        expectEqual(matmul(u * s, vt, stream: .cpu), a, rtol: 0, atol: 1e-4)
+    }
 }

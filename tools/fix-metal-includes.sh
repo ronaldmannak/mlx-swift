@@ -22,16 +22,20 @@ KERNELS_DIR="${CMLX_MLX_DIR}/${KERNELS_INCLUDE_PATH}"
 KERNEL_LIST=" \
 arg_reduce.metal \
 argpartition.metal \
+cholesky.metal \
 conv.metal \
 dot.metal \
 gather_mm_offsets.metal \
 layer_norm.metal \
+qr.metal \
 random.metal \
 rms_norm.metal \
 rope.metal \
 searchsorted.metal \
 scaled_dot_product_attention.metal \
 scaled_dot_product_attention_vjp.metal \
+svd.metal \
+svd_bidiagonal.metal \
 gated_delta_update.metal \
 gated_delta_update_vjp.metal \
 steel/attn/kernels/steel_attention.metal"

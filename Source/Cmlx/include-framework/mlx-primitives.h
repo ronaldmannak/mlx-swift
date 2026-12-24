@@ -152,7 +152,7 @@ class MLX_API UnaryPrimitive : public Primitive {
   UnaryPrimitive& operator=(UnaryPrimitive&& other) = delete;
 };
 
-enum class QuantizationMode { Affine, Mxfp4, Mxfp8, Nvfp4 };
+enum class QuantizationMode { Affine, Mxfp4, Mxfp8, Nvfp4, Fp8 };
 
 std::string quantization_mode_to_string(QuantizationMode mode);
 QuantizationMode string_to_quantization_mode(
@@ -431,6 +431,7 @@ class AsStrided : public UnaryPrimitive {
   void eval_cpu(const std::vector<array>& inputs, array& out) override;
   void eval_gpu(const std::vector<array>& inputs, array& out) override;
 
+  DEFINE_VMAP()
   DEFINE_GRADS()
   DEFINE_NAME(AsStrided)
   bool is_equivalent(const Primitive& other) const override;
@@ -1283,6 +1284,20 @@ class Hadamard : public UnaryPrimitive {
   float scale_;
 };
 
+class Hypot : public UnaryPrimitive {
+ public:
+  explicit Hypot(Stream stream) : UnaryPrimitive(stream) {}
+
+  void eval_cpu(const std::vector<array>& inputs, array& out) override;
+  void eval_gpu(const std::vector<array>& inputs, array& out) override;
+
+  DEFINE_VMAP()
+  DEFINE_GRADS()
+  DEFINE_NAME(Hypot)
+  DEFINE_DEFAULT_IS_EQUIVALENT()
+  DEFINE_INPUT_OUTPUT_SHAPE()
+};
+
 class Imag : public UnaryPrimitive {
  public:
   explicit Imag(Stream stream) : UnaryPrimitive(stream) {}
@@ -1468,7 +1483,8 @@ class LogSumExp : public UnaryPrimitive {
 
 class Matmul : public UnaryPrimitive {
  public:
-  explicit Matmul(Stream stream) : UnaryPrimitive(stream) {}
+  explicit Matmul(Stream stream, bool allow_tf32 = true)
+      : UnaryPrimitive(stream), allow_tf32_(allow_tf32) {}
 
   void eval_cpu(const std::vector<array>& inputs, array& out) override;
   void eval_gpu(const std::vector<array>& inputs, array& out) override;
@@ -1476,8 +1492,14 @@ class Matmul : public UnaryPrimitive {
   DEFINE_GRADS()
   DEFINE_VMAP()
   DEFINE_NAME(Matmul)
-  DEFINE_DEFAULT_IS_EQUIVALENT()
+  bool is_equivalent(const Primitive& other) const override;
   std::vector<Shape> output_shapes(const std::vector<array>& inputs) override;
+  auto state() const {
+    return allow_tf32_;
+  }
+
+ private:
+  bool allow_tf32_;
 };
 
 class Maximum : public UnaryPrimitive {
