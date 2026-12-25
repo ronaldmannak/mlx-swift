@@ -29,6 +29,11 @@ jobs:
           xcodebuild -showComponent MetalToolchain
       - name: Verify the SwiftPM source exclusions
         run: python3 scripts/verify-spm-manifest.py
+      - name: Build for iOS
+        run: |
+          xcodebuild build -scheme MLX -destination 'generic/platform=iOS' \
+            -derivedDataPath .build/pico-ios -jobs 3 \
+            -skipPackagePluginValidation -skipMacroValidation
       - name: Test the native bridge and Pico attention integration
         run: |
           xcodebuild test -scheme mlx-swift-Package -destination 'platform=macOS' \
