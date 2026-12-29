@@ -1,0 +1,93 @@
+// Copyright © 2026 PicoMLX. All rights reserved.
+
+#if defined(__APPLE__)
+#include "include/metal_warmup.h"
+#include "mlx/backend/common/compiled.h"
+#include "mlx/backend/metal/kernels.h"
+#include "mlx/config.h"
+
+namespace {
+using namespace mlx::core;
+
+// Compile through MLX's own JIT generators on private devices. Only Metal's
+// compiler cache is shared. Never insert a guessed specialization into MLX's
+// live cache or take its compilation lock during model loading.
+void prepare(metal::Device& d, unsigned group) {
+  switch (group) {
+    case 0: {
+      array half(0, float16), single(0, float32);
+      get_copy_kernel(d, "v_copyfloat16float32", half, single);
+      get_copy_kernel(d, "v_copyfloat32float32", single, single);
+      get_copy_kernel(d, "v_copybfloat16float16", array(0, bfloat16), half);
+      get_copy_kernel(d, "v_copyfloat32float16", single, half);
+      get_copy_kernel(d, "v_copyfloat16float16", half, half);
+      break;
+    }
+    case 1: {
+      for (auto type : {float32, float16}) {
+        for (auto op : {"Multiply", "Add", "Subtract", "Divide"}) {
+          auto name = std::string("vv_") + op + (type == float32 ? "float32" : "float16");
+          get_binary_kernel(d, name, type, type, op);
+        }
+      }
+      get_unary_kernel(d, "v_Tanhfloat16float16", float16, float16, "Tanh");
+      break;
+    }
+    case 2: {
+      // Affine INT4, FP16 activations and group size 128.
+      auto affine = [&](bool nax, std::string op, std::string suffix, auto... args) {
+        auto fn = "affine_" + op;
+        auto name = fn + "_float16_t_gs_128_b_4_hgs_0" + suffix;
+        auto spec = get_template_definition(
+            name, fn, get_type_string(float16), 128, 4, false, args...);
+        (nax ? get_qmm_nax_kernel : get_quantized_kernel)(d, name, spec, "affine");
+      };
+      affine(false, "dequantize", "");
+      if (metal::is_nax_available()) {
+        for (auto op : {"qmm_t_nax", "qmm_t_nax_splitk"}) {
+          affine(true, op, "_alN_1_batch_0_bm_64_bn_64_wm_4_wn_1",
+                 true, false, 64, 64, 64, 4, 1);
+        }
+        affine(true, "qmv_nax", "_wk_8_bn_32", 8, 32);
+      }
+      affine(false, "qmv_fast", "_batch_0_pr_0_r_4", false, false, 4);
+      break;
+    }
+    case 3: {
+      // Causal prefill with 128-wide heads, no explicit mask or window.
+      const bool off = false, on = true;
+      const int window = 0;
+      metal::MTLFCList constants = {
+          {&off, MTL::DataTypeBool, 200}, {&off, MTL::DataTypeBool, 201},
+          {&off, MTL::DataTypeBool, 300}, {&on, MTL::DataTypeBool, 301},
+          {&off, MTL::DataTypeBool, 302}, {&off, MTL::DataTypeBool, 303},
+          {&window, MTL::DataTypeInt, 304}};
+      array half(0, float16);
+      const std::string name =
+          "steel_attention_float16_bq64_bk32_bd128_bv128_wm4_wn1_maskfloat16";
+      get_steel_attention_kernel(
+          d, name, name, constants, half, 64, 32, 128, 128, 4, 1, half);
+      break;
+    }
+  }
+}
+} // namespace
+
+bool mlx_swift_prepare_inference(unsigned group) {
+  try {
+    namespace backend = mlx::core::metal;
+    if (group >= 4 || !mlx::core::config::get("MLX_METAL_RUNTIME_COMPILE", 1) ||
+        !backend::is_available()) {
+      return false;
+    }
+    auto pool = backend::new_scoped_memory_pool();
+    backend::Device scratch;
+    prepare(scratch, group);
+    return true;
+  } catch (...) {
+    // A hint can become obsolete as the JIT changes. Demand compilation
+    // independently selects and validates the actual kernels.
+    return false;
+  }
+}
+#endif

@@ -3,3 +3,4 @@
 #include "mlx/c/linalg.h"
 #include "mlx/c/fast.h"
 #include "command_buffer_limits.h"
+#include "metal_warmup.h"
