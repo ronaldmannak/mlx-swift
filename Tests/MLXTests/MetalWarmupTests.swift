@@ -15,7 +15,23 @@
         }
 
         @Test func builtInMetalHintsCompile() async {
+            #expect(await GPU.prepareMetalInference(including: []))
             #expect(await GPU.prepareMetalInference())
+        }
+
+        @Test(arguments: GPU.MetalInferenceHint.allCases)
+        func individualHintsPreserveResults(_ hint: GPU.MetalInferenceHint) async {
+            let activation: @Sendable (MLXArray, MLXArray) -> MLXArray = compile(shapeless: true) { x, gate in
+                x * sigmoid(gate)
+            }
+            func run() -> [Float] {
+                let x = MLXArray([Float(2), -3, 5, 7]).asType(.float16)
+                let y = activation(x, x)
+                return y[MLXArray([UInt32(3), 1, 0])].asArray(Float.self)
+            }
+            let before = run()
+            #expect(await GPU.prepareMetalInference(including: [hint]))
+            #expect(run() == before)
         }
     }
 #endif

@@ -5,16 +5,39 @@
     import Foundation
 
     extension GPU {
+        /// Additional compiler hints for a single FP16 inference request.
+        public enum MetalInferenceHint: UInt32, CaseIterable, Sendable {
+            case fusedElementwise = 1
+            case windowAttention = 2
+            case greedyDecode = 3
+        }
+
         /// Best-effort compiler hints for FP16 inference with affine INT4
         /// weights (group 128) and 128-wide attention. No model or recorded
-        /// shaders are needed. A true result means all groups compiled, not
-        /// that Metal retained them. Call off the inference critical path.
+        /// shaders are needed. A true result means all requested groups compiled.
+        /// Metal controls cache retention. Call off the inference critical path.
         @discardableResult
         public static func prepareMetalInference() async -> Bool {
-            await withTaskGroup(of: Bool.self) { tasks in
+            await prepareMetalInference(including: Set(MetalInferenceHint.allCases))
+        }
+
+        /// Always prepare the base kernels. Use an empty set for the original
+        /// profile. Keep prefill ahead of decode and at most four workers active.
+        @discardableResult
+        public static func prepareMetalInference(including hints: Set<MetalInferenceHint>) async -> Bool {
+            let stages = MetalInferenceHint.allCases.filter(hints.contains)
+            return await withTaskGroup(of: Bool.self) { tasks in
                 for group: UInt32 in 0 ..< 4 {
                     tasks.addTask {
-                        !Task.isCancelled && mlx_swift_prepare_inference(group)
+                        guard !Task.isCancelled else { return false }
+                        var ready = mlx_swift_prepare_inference(group)
+                        for hint in stages {
+                            guard !Task.isCancelled else { return false }
+                            if !mlx_swift_prepare_inference_hint(hint.rawValue, group) {
+                                ready = false
+                            }
+                        }
+                        return ready
                     }
                 }
                 var success = true
