@@ -77,6 +77,9 @@ FetchContent_Declare(
   GIT_REPOSITORY "https://github.com/PicoMLX/mlx-c.git"
   GIT_TAG "4edbf4967cca73d6d1d054a4eea58b0861acf3a0")
 FetchContent_MakeAvailable(mlx-c)
+if(APPLE)
+  target_sources(mlxc PRIVATE Source/Cmlx/RouteRows.cpp)
+endif()
 if(MLX_BUILD_METAL)
   target_sources(mlxc PRIVATE Source/Cmlx/CommandBufferLimits.cpp)
 endif()

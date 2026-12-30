@@ -1,3 +1,7 @@
 module Cmlx {
        header "mlx.h"
+       explicit module RouteRows {
+           header "route_rows.h"
+           export *
+       }
 }
