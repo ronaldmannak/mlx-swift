@@ -21,15 +21,22 @@ void prepare(metal::Device& d, unsigned group) {
       get_copy_kernel(d, "v_copybfloat16float16", array(0, bfloat16), half);
       get_copy_kernel(d, "v_copyfloat32float16", single, half);
       get_copy_kernel(d, "v_copyfloat16float16", half, half);
+      array index(0, uint32), token(0, int32);
+      get_copy_kernel(d, "v_copyuint32float32", index, single);
+      get_copy_kernel(d, "v_copyint32int64", token, array(0, int64));
+      get_copy_kernel(d, "v_copyint32uint32", token, index);
+      get_copy_kernel(d, "s_copyuint32uint32", index, index);
       break;
     }
     case 1: {
       for (auto type : {float32, float16}) {
-        for (auto op : {"Multiply", "Add", "Subtract", "Divide"}) {
+        for (auto op : {"Multiply", "Add", "Divide"}) {
           auto name = std::string("vv_") + op + (type == float32 ? "float32" : "float16");
           get_binary_kernel(d, name, type, type, op);
         }
       }
+      get_binary_kernel(d, "vv_Subtractfloat32", float32, float32, "Subtract");
+      get_binary_kernel(d, "vv_Equalfloat16", float16, bool_, "Equal");
       get_unary_kernel(d, "v_Tanhfloat16float16", float16, float16, "Tanh");
       break;
     }
@@ -63,10 +70,24 @@ void prepare(metal::Device& d, unsigned group) {
           {&off, MTL::DataTypeBool, 302}, {&off, MTL::DataTypeBool, 303},
           {&window, MTL::DataTypeInt, 304}};
       array half(0, float16);
-      const std::string name =
-          "steel_attention_float16_bq64_bk32_bd128_bv128_wm4_wn1_maskfloat16";
-      get_steel_attention_kernel(
-          d, name, name, constants, half, 64, 32, 128, 128, 4, 1, half);
+      // Match the two dispatches in scaled_dot_product_attention.cpp.
+      // The 64x32 tile is only valid with the NAX template.
+      const bool nax = metal::is_nax_available();
+      const std::string name = nax
+          ? "steel_attention_float16_bq64_bk32_bd128_bv128_wm4_wn1_maskfloat16"
+          : "steel_attention_float16_bq32_bk16_bd128_bv128_wm4_wn1_maskfloat16";
+      auto hash = name + "_align_Q_n_align_K_n_has_mask_n_do_causal_t"
+                         "_has_sinks_n_save_lse_n_window_n";
+      if (nax) {
+        get_steel_attention_nax_kernel(
+            d, name, hash, constants, half, 64, 32, 128, 128, 4, 1, half, false);
+      } else {
+        get_steel_attention_kernel(
+            d, name, hash, constants, half, 32, 16, 128, 128, 4, 1, half);
+      }
+      // FP32 initialization during model loading.
+      get_binary_kernel(d, "vs_Minimumfloat32", float32, float32, "Minimum");
+      get_unary_kernel(d, "v_ErfInvfloat32float32", float32, float32, "ErfInv");
       break;
     }
   }
