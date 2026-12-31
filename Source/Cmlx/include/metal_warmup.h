@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 bool mlx_swift_prepare_inference(unsigned group);
+bool mlx_swift_prepare_inference_hint(unsigned hint, unsigned lane);
 bool mlx_swift_start_warmup(
     const char* key, const void* bytes, size_t size, const char* trusted_sha256);
 void mlx_swift_stop_warmup(void);
