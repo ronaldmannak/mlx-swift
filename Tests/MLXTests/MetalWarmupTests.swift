@@ -1,7 +1,7 @@
 // Copyright © 2026 PicoMLX. All rights reserved.
 
 #if canImport(Metal)
-    import MLX
+    @_spi(Pico) import MLX
     import Testing
     import Foundation
 
@@ -12,6 +12,13 @@
             #expect(GPU.MetalWarmup(key: "test", profile: bad) == nil)
             #expect(GPU.MetalWarmup(key: "test\0suffix", profile: bad) == nil)
             #expect((MLXArray([1, 2]) + 1).asArray(Int32.self) == [2, 3])
+        }
+
+        @Test func nonKernelHintFallsBack() async {
+            let ready = await GPU.prepareMetalInference(
+                including: [], customKernels: [{ MLXArray([1, 2]) }])
+            #expect(!ready)
+            #expect((MLXArray([1, 2]) + 3).asArray(Int32.self) == [4, 5])
         }
 
         @Test func builtInMetalHintsCompile() async {

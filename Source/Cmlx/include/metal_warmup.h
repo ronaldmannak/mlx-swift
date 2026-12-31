@@ -2,6 +2,7 @@
 #pragma once
 
 #if defined(__APPLE__)
+#include "mlx/c/array.h"
 #include <stdbool.h>
 #include <stddef.h>
 #ifdef __cplusplus
@@ -10,6 +11,7 @@ extern "C" {
 
 bool mlx_swift_prepare_inference(unsigned group);
 bool mlx_swift_prepare_inference_hint(unsigned hint, unsigned lane);
+bool mlx_swift_prepare_custom_kernel(mlx_array output);
 bool mlx_swift_start_warmup(
     const char* key, const void* bytes, size_t size, const char* trusted_sha256);
 void mlx_swift_stop_warmup(void);

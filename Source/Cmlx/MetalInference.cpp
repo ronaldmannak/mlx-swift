@@ -3,9 +3,12 @@
 #if defined(__APPLE__)
 #include "include/metal_warmup.h"
 #include "mlx/backend/common/compiled.h"
+#include "mlx/backend/metal/jit/includes.h"
 #include "mlx/backend/metal/kernels.h"
+#include "mlx/c/private/array.h"
 #include "mlx/compile.h"
 #include "mlx/config.h"
+#include "mlx/fast_primitives.h"
 #include "mlx/ops.h"
 #include "mlx/primitives.h"
 
@@ -259,6 +262,40 @@ bool prepare_fused(metal::Device& d, unsigned lane) {
   return compiled == (lane == 0 ? 2 : 1);
 }
 
+// These kernels run during the first projection checks and prefill.
+// The gather indices here are signed, unlike those in greedy decode.
+void prepare_prefill_checks(metal::Device& d, unsigned lane) {
+  switch (lane) {
+    case 0:
+      get_reduce_kernel(
+          d, "all_reduce_andbool_", "all_reduce", "and", bool_, bool_, "int64_t");
+      break;
+    case 1:
+      get_reduce_kernel(
+          d,
+          "row_reduce_looped_1_reduce_sumfloat32",
+          "row_reduce_looped",
+          "sum",
+          float32,
+          float32,
+          "int",
+          1);
+      break;
+    case 2:
+      get_reduce_kernel(
+          d, "row_reduce_simple_sumfloat32", "row_reduce_simple", "sum",
+          float32, float32, "size_t");
+      get_steel_gemm_splitk_accum_kernel(
+          d, "steel_gemm_splitk_accum_float16_float32",
+          array(0, float32), array(0, float16), false);
+      break;
+    case 3:
+      get_gather_front_kernel(d, float16, int32, false, 2);
+      get_gather_front_kernel(d, uint32, int32, false, 1);
+      break;
+  }
+}
+
 void prepare_window(metal::Device& d, unsigned lane) {
   switch (lane) {
     case 0:
@@ -282,6 +319,41 @@ void prepare_window(metal::Device& d, unsigned lane) {
 }
 } // namespace
 
+// Mirror CustomKernel::eval_gpu using the source of an unevaluated output.
+// Neither the input arrays nor any live inference device state are touched.
+bool mlx_swift_prepare_custom_kernel(mlx_array output) {
+  using namespace mlx::core;
+  try {
+    if (!output.ctx || !config::get("MLX_METAL_RUNTIME_COMPILE", 1) ||
+        !metal::is_available()) {
+      return false;
+    }
+    const auto& a = mlx_array_get_(output);
+    if (!a.has_primitive()) {
+      return false;
+    }
+    auto* op = dynamic_cast<const fast::CustomKernel*>(&a.primitive());
+    if (!op) {
+      return false;
+    }
+    const auto [name, source, hash, grid, threadgroup, shapes, contiguous,
+                init, scalars, precompiled, shared, options, structs] = op->state();
+    if (precompiled || source.empty()) {
+      return false;
+    }
+    auto pool = metal::new_scoped_memory_pool();
+    metal::Device scratch;
+    auto lib = scratch.get_library(
+        fmt::format("{}_{:x}_{}", name, hash, options),
+        options,
+        [&text = source]() { return metal::utils() + text; });
+    scratch.get_kernel(name, lib);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
 bool mlx_swift_prepare_inference(unsigned group) {
   return mlx_swift_prepare_inference_hint(0, group);
 }
@@ -289,7 +361,7 @@ bool mlx_swift_prepare_inference(unsigned group) {
 bool mlx_swift_prepare_inference_hint(unsigned hint, unsigned lane) {
   try {
     namespace backend = mlx::core::metal;
-    if (lane >= 4 || hint > 3 ||
+    if (lane >= 4 || hint > 4 ||
         !mlx::core::config::get("MLX_METAL_RUNTIME_COMPILE", 1) ||
         !backend::is_available()) {
       return false;
@@ -307,6 +379,9 @@ bool mlx_swift_prepare_inference_hint(unsigned hint, unsigned lane) {
         break;
       case 3:
         prepare_decode(scratch, lane);
+        break;
+      case 4:
+        prepare_prefill_checks(scratch, lane);
         break;
     }
     return true;

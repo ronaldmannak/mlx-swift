@@ -7,6 +7,7 @@
     extension GPU {
         /// Additional compiler hints for a single FP16 inference request.
         public enum MetalInferenceHint: UInt32, CaseIterable, Sendable {
+            case prefillChecks = 4
             case fusedElementwise = 1
             case windowAttention = 2
             case greedyDecode = 3
@@ -25,15 +26,41 @@
         /// profile. Keep prefill ahead of decode and at most four workers active.
         @discardableResult
         public static func prepareMetalInference(including hints: Set<MetalInferenceHint>) async -> Bool {
-            let stages = MetalInferenceHint.allCases.filter(hints.contains)
+            await prepareMetalInference(including: hints, customKernels: [])
+        }
+
+        /// Each builder must create a fresh lazy Metal kernel output on its worker.
+        /// Never pass a live inference graph. No arrays are evaluated or retained.
+        @_spi(Pico)
+        @discardableResult
+        public static func prepareMetalInference(
+            including hints: Set<MetalInferenceHint>,
+            customKernels: [@Sendable () -> MLXArray]
+        ) async -> Bool {
+            let plans = inferencePlans(custom: !customKernels.isEmpty)
             return await withTaskGroup(of: Bool.self) { tasks in
                 for group: UInt32 in 0 ..< 4 {
                     tasks.addTask {
                         guard !Task.isCancelled else { return false }
                         var ready = mlx_swift_prepare_inference(group)
-                        for hint in stages {
+                        // The base attention lane normally finishes early. Keep the
+                        // projections together there so they cannot hold up wide GEMV.
+                        if group == 3 && !customKernels.isEmpty {
+                            guard ready, Device.defaultDevice().acceleratorType == .metal else {
+                                return false
+                            }
+                            for build in customKernels {
+                                guard !Task.isCancelled else { return false }
+                                let output = build()
+                                let compiled = withExtendedLifetime(output) {
+                                    mlx_swift_prepare_custom_kernel(output.ctx)
+                                }
+                                if !compiled { ready = false }
+                            }
+                        }
+                        for (hint, lane) in plans[Int(group)] where hints.contains(hint) {
                             guard !Task.isCancelled else { return false }
-                            if !mlx_swift_prepare_inference_hint(hint.rawValue, group) {
+                            if !mlx_swift_prepare_inference_hint(hint.rawValue, lane) {
                                 ready = false
                             }
                         }
@@ -46,6 +73,23 @@
                 }
                 return success
             }
+        }
+
+        /// Compile early normalization and gates alongside projection checks.
+        /// Window masks are only needed after the first chunk, so let greedy
+        /// decode go first to avoid a visible pause after the first token.
+        private static func inferencePlans(custom: Bool) -> [[(MetalInferenceHint, UInt32)]] {
+            guard custom else {
+                return (0 ..< 4).map { lane in
+                    MetalInferenceHint.allCases.map { ($0, UInt32(lane)) }
+                }
+            }
+            return [
+                [(.fusedElementwise, 0), (.prefillChecks, 2), (.greedyDecode, 0), (.windowAttention, 0)],
+                [(.fusedElementwise, 3), (.prefillChecks, 1), (.greedyDecode, 1), (.windowAttention, 1)],
+                [(.fusedElementwise, 1), (.prefillChecks, 3), (.greedyDecode, 2), (.windowAttention, 2)],
+                [(.prefillChecks, 0), (.fusedElementwise, 2), (.greedyDecode, 3), (.windowAttention, 3)],
+            ]
         }
 
         /// Contains executable shader source. Store the pin separately in trusted storage.
