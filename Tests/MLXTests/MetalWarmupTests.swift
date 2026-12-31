@@ -24,6 +24,7 @@
         @Test func builtInMetalHintsCompile() async {
             #expect(await GPU.prepareMetalInference(including: []))
             #expect(await GPU.prepareMetalInference())
+            #expect(await GPU.prepareMetalWindowAttention())
         }
 
         @Test(arguments: GPU.MetalInferenceHint.allCases)

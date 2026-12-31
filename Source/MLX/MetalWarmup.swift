@@ -75,6 +75,25 @@
             }
         }
 
+        /// Finish the deferred window stage without repeating the base kernels.
+        /// Call after the initial preparation has completed.
+        @_spi(Pico)
+        @discardableResult
+        public static func prepareMetalWindowAttention() async -> Bool {
+            await withTaskGroup(of: Bool.self) { tasks in
+                for lane: UInt32 in 0 ..< 4 {
+                    tasks.addTask {
+                        guard !Task.isCancelled else { return false }
+                        return mlx_swift_prepare_inference_hint(
+                            MetalInferenceHint.windowAttention.rawValue, lane)
+                    }
+                }
+                var ready = true
+                for await result in tasks where !result { ready = false }
+                return ready
+            }
+        }
+
         /// Compile early normalization and gates alongside projection checks.
         /// Window masks are only needed after the first chunk, so let greedy
         /// decode go first to avoid a visible pause after the first token.
