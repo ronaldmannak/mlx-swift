@@ -267,6 +267,8 @@ bool prepare_fused(metal::Device& d, unsigned lane) {
 void prepare_prefill_checks(metal::Device& d, unsigned lane) {
   switch (lane) {
     case 0:
+      // Glimmer combines the single-tile and block parity checks.
+      get_binary_kernel(d, "ss_LogicalAndbool_", bool_, bool_, "LogicalAnd");
       get_reduce_kernel(
           d, "all_reduce_andbool_", "all_reduce", "and", bool_, bool_, "int64_t");
       break;

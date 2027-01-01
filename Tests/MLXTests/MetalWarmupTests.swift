@@ -21,6 +21,25 @@
             #expect((MLXArray([1, 2]) + 3).asArray(Int32.self) == [4, 5])
         }
 
+        @Test func customPreparationRunsEveryBuilderOnce() async {
+            guard Device.defaultDevice().acceleratorType == .metal else { return }
+            let (calls, continuation) = AsyncStream<Int>.makeStream()
+            let builders: [@Sendable () -> MLXArray] = (0 ..< 13).map { index in
+                { @Sendable in
+                    continuation.yield(index)
+                    return MLXArray([Int32(index)])
+                }
+            }
+            // Plain arrays fail compilation. The other builders should still run.
+            let ready = await GPU.prepareMetalInference(
+                including: [.fusedElementwise, .prefillChecks], customKernels: builders)
+            continuation.finish()
+            var observed: [Int] = []
+            for await index in calls { observed.append(index) }
+            #expect(!ready)
+            #expect(observed == Array(0 ..< 13))
+        }
+
         @Test func builtInMetalHintsCompile() async {
             #expect(await GPU.prepareMetalInference(including: []))
             #expect(await GPU.prepareMetalInference())
