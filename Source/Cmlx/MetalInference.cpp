@@ -19,7 +19,8 @@ using namespace mlx::core;
 // tile is only valid with the NAX template.
 void attention(metal::Device& d, bool masked, bool alignQ, bool alignK) {
   const bool off = false, causal = !masked;
-  const int window = 0;
+  // Match SDPA function constant 304 even when the kernel name omits the size.
+  const int window = -1;
   metal::MTLFCList constants = {
       {&alignQ, MTL::DataTypeBool, 200},
       {&alignK, MTL::DataTypeBool, 201},
