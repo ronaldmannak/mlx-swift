@@ -39,14 +39,14 @@
         ) async -> Bool {
             let plans = inferencePlans(custom: !customKernels.isEmpty)
             return await withTaskGroup(of: Bool.self) { tasks in
-                for group: UInt32 in 0 ..< 4 {
+                for (group, plan) in plans.enumerated() {
                     tasks.addTask {
                         guard !Task.isCancelled else { return false }
-                        var ready = mlx_swift_prepare_inference(group)
-                        // The base attention lane normally finishes early. Keep the
-                        // projections together there so they cannot hold up wide GEMV.
-                        if group == 3 && !customKernels.isEmpty {
-                            guard ready, Device.defaultDevice().acceleratorType == .metal else {
+                        // Projection checks run during loading. Let their two workers
+                        // start alongside the four base groups instead of waiting for one.
+                        var ready = group >= 4 || mlx_swift_prepare_inference(UInt32(group))
+                        if !customKernels.isEmpty && group == plans.count - 1 {
+                            guard Device.defaultDevice().acceleratorType == .metal else {
                                 return false
                             }
                             for build in customKernels {
@@ -58,7 +58,7 @@
                                 if !compiled { ready = false }
                             }
                         }
-                        for (hint, lane) in plans[Int(group)] where hints.contains(hint) {
+                        for (hint, lane) in plan where hints.contains(hint) {
                             guard !Task.isCancelled else { return false }
                             if !mlx_swift_prepare_inference_hint(hint.rawValue, lane) {
                                 ready = false
@@ -104,10 +104,15 @@
                 }
             }
             return [
-                [(.fusedElementwise, 0), (.prefillChecks, 2), (.greedyDecode, 0), (.windowAttention, 0)],
-                [(.fusedElementwise, 3), (.prefillChecks, 1), (.greedyDecode, 1), (.windowAttention, 1)],
-                [(.fusedElementwise, 1), (.prefillChecks, 3), (.greedyDecode, 2), (.windowAttention, 2)],
-                [(.prefillChecks, 0), (.fusedElementwise, 2), (.greedyDecode, 3), (.windowAttention, 3)],
+                [(.prefillChecks, 2), (.greedyDecode, 0), (.windowAttention, 0)],
+                [(.prefillChecks, 1), (.greedyDecode, 1), (.windowAttention, 1)],
+                [(.greedyDecode, 2), (.windowAttention, 2)],
+                [(.fusedElementwise, 2), (.greedyDecode, 3), (.windowAttention, 3)],
+                // The boolean checks, signed gathers and both normalization graphs
+                // are needed before the first transformer block can finish.
+                [(.prefillChecks, 0), (.prefillChecks, 3), (.fusedElementwise, 0), (.fusedElementwise, 3)],
+                // The last worker compiles the custom projections before the gate.
+                [(.fusedElementwise, 1)],
             ]
         }
 
