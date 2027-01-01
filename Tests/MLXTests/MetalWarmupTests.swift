@@ -40,6 +40,23 @@
             #expect(observed == Array(0 ..< 13))
         }
 
+        @Test func invalidVerificationHintLeavesWindowUsable() async {
+            let ready = await GPU.prepareMetalWindowAttention { MLXArray([Int32(1)]) }
+            #expect(!ready)
+            #expect(await GPU.prepareMetalWindowAttention())
+        }
+
+        @Test func cancelledWindowSkipsVerificationBuilder() async {
+            let task = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return await GPU.prepareMetalWindowAttention {
+                    Issue.record("Cancelled warm-up built a verification graph")
+                    return MLXArray([Int32(1)])
+                }
+            }
+            #expect(await task.value == false)
+        }
+
         @Test func builtInMetalHintsCompile() async {
             #expect(await GPU.prepareMetalInference(including: []))
             #expect(await GPU.prepareMetalInference())

@@ -94,6 +94,23 @@
             }
         }
 
+        /// Prepare a fresh lazy verification output only after the window workers finish.
+        /// A failed hint leaves normal on-demand compilation available.
+        @_spi(Pico)
+        @discardableResult
+        public static func prepareMetalWindowAttention(
+            verification: @Sendable () -> MLXArray
+        ) async -> Bool {
+            guard await prepareMetalWindowAttention(), !Task.isCancelled,
+                Device.defaultDevice().acceleratorType == .metal
+            else { return false }
+            let output = verification()
+            guard !Task.isCancelled else { return false }
+            return withExtendedLifetime(output) {
+                mlx_swift_prepare_custom_kernel(output.ctx)
+            }
+        }
+
         /// Compile early normalization and gates alongside projection checks.
         /// Window masks are only needed after the first chunk, so let greedy
         /// decode go first to avoid a visible pause after the first token.
