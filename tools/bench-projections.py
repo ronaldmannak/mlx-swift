@@ -99,6 +99,9 @@ def main():
         subprocess.run([
             "xcodebuild", "build-for-testing", "-scheme", "mlx-swift-Package",
             "-configuration", "Release", "-derivedDataPath", tmp, *destination, *selection,
+            # Release tests use @testable imports. Only these unrelated fixtures need DEBUG.
+            "ENABLE_TESTABILITY=YES",
+            "EXCLUDED_SOURCE_FILE_NAMES=WiredMemoryLifecycleTests.swift WiredMemoryTests.swift",
         ], cwd=ROOT, env=env, check=True)
         runs = list((work / "Build/Products").glob("*.xctestrun"))
         if len(runs) != 1:
